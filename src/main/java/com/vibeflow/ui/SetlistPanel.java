@@ -361,6 +361,7 @@ public class SetlistPanel extends JPanel {
             Setlist updated = setlistService.updateTargetDuration(selectedSetlistId, editTargetField.getText());
             refreshSetlistListOnly();
             refreshActiveSetlistDetails();
+            notifyDataChanged();
             showTrackFeedback("Updated target duration to " + updated.getTargetDurationMinutes() + " min.", false);
         } catch (ValidationException ex) {
             showTrackFeedback(ex.getMessage(), true);
@@ -381,6 +382,7 @@ public class SetlistPanel extends JPanel {
             setlistService.addSongToSetlist(selectedSetlistId, selectedSong.getId());
             refreshSetlistListOnly();
             refreshActiveSetlistDetails();
+            notifyDataChanged();
             showTrackFeedback("Added \"" + selectedSong.getTitle() + "\" to setlist.", false);
         } catch (ValidationException ex) {
             showTrackFeedback(ex.getMessage(), true);
@@ -400,6 +402,7 @@ public class SetlistPanel extends JPanel {
             setlistService.removeTrackAt(selectedSetlistId, row);
             refreshSetlistListOnly();
             refreshActiveSetlistDetails();
+            notifyDataChanged();
             showTrackFeedback("Removed selected track.", false);
         } catch (ValidationException ex) {
             showTrackFeedback(ex.getMessage(), true);
@@ -427,6 +430,7 @@ public class SetlistPanel extends JPanel {
                 refreshActiveSetlistDetails();
                 trackTable.setRowSelectionInterval(row + 1, row + 1);
             }
+            notifyDataChanged();
             showTrackFeedback("Updated track order.", false);
         } catch (ValidationException ex) {
             showTrackFeedback(ex.getMessage(), true);

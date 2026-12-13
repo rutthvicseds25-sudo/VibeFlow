@@ -41,6 +41,46 @@ public class Song {
         setGenre(genre);
     }
 
+    /**
+     * Private constructor for creating a Song instance with incomplete or invalid metadata
+     * (used to test and handle degraded metadata gracefully in flow analysis and reports).
+     */
+    private Song(
+            int id,
+            String title,
+            String artist,
+            double bpm,
+            MusicalKey musicalKey,
+            int energyLevel,
+            int durationSeconds,
+            String genre,
+            boolean bypassValidation) {
+        this.id = id;
+        this.title = (title == null) ? "" : title.trim();
+        this.artist = (artist == null) ? "" : artist.trim();
+        this.bpm = bpm;
+        this.musicalKey = musicalKey;
+        this.energyLevel = energyLevel;
+        this.durationSeconds = durationSeconds;
+        this.genre = (genre == null) ? "" : genre.trim();
+    }
+
+    /**
+     * Creates a Song instance without throwing validation exceptions on missing metadata.
+     * Intended for resilient handling and testing of incomplete track metadata.
+     */
+    public static Song withIncompleteMetadata(
+            int id,
+            String title,
+            String artist,
+            double bpm,
+            MusicalKey musicalKey,
+            int energyLevel,
+            int durationSeconds,
+            String genre) {
+        return new Song(id, title, artist, bpm, musicalKey, energyLevel, durationSeconds, genre, true);
+    }
+
     public int getId() {
         return id;
     }
@@ -129,10 +169,16 @@ public class Song {
     }
 
     public String getFormattedDuration() {
+        if (durationSeconds <= 0) {
+            return "0:00";
+        }
         return TimeFormatUtil.formatMinutesSeconds(durationSeconds);
     }
 
     public String getFormattedBpm() {
+        if (Double.isNaN(bpm) || Double.isInfinite(bpm) || bpm <= 0) {
+            return "Unknown";
+        }
         if (Math.abs(bpm - Math.rint(bpm)) < 0.001) {
             return String.valueOf((int) Math.rint(bpm));
         }
@@ -157,6 +203,9 @@ public class Song {
 
     @Override
     public String toString() {
-        return title + " — " + artist + " (" + getFormattedBpm() + " BPM, " + musicalKey.getDisplayName() + ")";
+        String safeTitle = (title == null || title.isBlank()) ? "Untitled Track" : title;
+        String safeArtist = (artist == null || artist.isBlank()) ? "Unknown Artist" : artist;
+        String safeKey = (musicalKey == null) ? "Unknown Key" : musicalKey.getDisplayName();
+        return safeTitle + " — " + safeArtist + " (" + getFormattedBpm() + " BPM, " + safeKey + ")";
     }
 }

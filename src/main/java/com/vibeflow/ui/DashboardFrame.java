@@ -1,11 +1,15 @@
 package com.vibeflow.ui;
 
+import com.vibeflow.model.Setlist;
+import com.vibeflow.model.SetlistAnalysis;
 import com.vibeflow.repository.InMemorySetlistRepository;
 import com.vibeflow.repository.InMemorySongRepository;
 import com.vibeflow.repository.SetlistRepository;
 import com.vibeflow.repository.SongRepository;
+import com.vibeflow.service.ReportService;
 import com.vibeflow.service.SetlistService;
 import com.vibeflow.service.SongService;
+import com.vibeflow.service.TransitionAnalyzer;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -32,7 +36,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -53,16 +56,22 @@ public class DashboardFrame extends JFrame {
     private final Map<String, NavButton> navButtons = new LinkedHashMap<>();
     private String activeView = VIEW_DASHBOARD;
 
-    // Stage 2 repositories & services (temporary in-memory storage until Stage 5 SQLite integration)
+    // Repositories & services (temporary in-memory storage until SQLite integration)
     private final SongRepository songRepository = new InMemorySongRepository();
     private final SetlistRepository setlistRepository = new InMemorySetlistRepository();
     private final SongService songService = new SongService(songRepository, setlistRepository);
     private final SetlistService setlistService = new SetlistService(setlistRepository, songRepository);
+    private final TransitionAnalyzer transitionAnalyzer = new TransitionAnalyzer();
+    private final ReportService reportService = new ReportService(transitionAnalyzer);
 
     private SongLibraryPanel songLibraryPanel;
     private SetlistPanel setlistPanel;
+    private FlowAnalyzerPanel flowAnalyzerPanel;
+    private ReportsPanel reportsPanel;
     private JLabel catalogSongsValueLabel;
     private JLabel savedSetlistsValueLabel;
+    private JLabel avgSmoothnessValueLabel;
+    private JLabel flowTransitionsValueLabel;
 
     public DashboardFrame() {
         super("VibeFlow — Music Setlist & Vibe-Flow Transition Builder");
@@ -86,13 +95,15 @@ public class DashboardFrame extends JFrame {
 
         songLibraryPanel = new SongLibraryPanel(songService, this::onWorkspaceDataChanged);
         setlistPanel = new SetlistPanel(setlistService, songService, this::onWorkspaceDataChanged);
+        flowAnalyzerPanel = new FlowAnalyzerPanel(setlistService, transitionAnalyzer);
+        reportsPanel = new ReportsPanel(setlistService, transitionAnalyzer, reportService);
 
         contentContainer.setBackground(VibeTheme.BG_CANVAS);
         contentContainer.add(createDashboardView(), VIEW_DASHBOARD);
         contentContainer.add(songLibraryPanel, VIEW_SONG_LIBRARY);
         contentContainer.add(setlistPanel, VIEW_MY_SETLISTS);
-        contentContainer.add(createFlowAnalyzerPlaceholder(), VIEW_FLOW_ANALYZER);
-        contentContainer.add(createReportsPlaceholder(), VIEW_REPORTS);
+        contentContainer.add(flowAnalyzerPanel, VIEW_FLOW_ANALYZER);
+        contentContainer.add(reportsPanel, VIEW_REPORTS);
 
         add(contentContainer, BorderLayout.CENTER);
     }
@@ -136,7 +147,7 @@ public class DashboardFrame extends JFrame {
         stageCard.setLayout(new BoxLayout(stageCard, BoxLayout.Y_AXIS));
         stageCard.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
 
-        JLabel stageTitle = new JLabel("Stage 2 · Song & Setlist");
+        JLabel stageTitle = new JLabel("Stage 3 · Flow & Reports");
         stageTitle.setFont(VibeTheme.FONT_BODY_MEDIUM);
         stageTitle.setForeground(VibeTheme.TEXT_PRIMARY);
 
@@ -225,6 +236,10 @@ public class DashboardFrame extends JFrame {
             songLibraryPanel.refreshTable();
         } else if (VIEW_MY_SETLISTS.equals(viewKey) && setlistPanel != null) {
             setlistPanel.refreshAll();
+        } else if (VIEW_FLOW_ANALYZER.equals(viewKey) && flowAnalyzerPanel != null) {
+            flowAnalyzerPanel.refreshSetlists();
+        } else if (VIEW_REPORTS.equals(viewKey) && reportsPanel != null) {
+            reportsPanel.refreshSetlists();
         }
         cardLayout.show(contentContainer, viewKey);
         for (Map.Entry<String, NavButton> entry : navButtons.entrySet()) {
@@ -240,6 +255,12 @@ public class DashboardFrame extends JFrame {
         if (songLibraryPanel != null && !VIEW_SONG_LIBRARY.equals(activeView)) {
             songLibraryPanel.refreshTable();
         }
+        if (flowAnalyzerPanel != null && !VIEW_FLOW_ANALYZER.equals(activeView)) {
+            flowAnalyzerPanel.refreshSetlists();
+        }
+        if (reportsPanel != null && !VIEW_REPORTS.equals(activeView)) {
+            reportsPanel.refreshSetlists();
+        }
     }
 
     private void refreshDashboardStats() {
@@ -248,6 +269,25 @@ public class DashboardFrame extends JFrame {
         }
         if (savedSetlistsValueLabel != null) {
             savedSetlistsValueLabel.setText(String.valueOf(setlistService.getSetlistCount()));
+        }
+        int totalTransitions = 0;
+        int scoreSum = 0;
+        int analyzedSetlists = 0;
+        for (Setlist setlist : setlistService.getAllSetlists()) {
+            SetlistAnalysis analysis = transitionAnalyzer.analyzeSetlist(setlist);
+            totalTransitions += analysis.getTransitions().size();
+            if (analysis.getOverallSmoothnessScore() != null) {
+                scoreSum += analysis.getOverallSmoothnessScore();
+                analyzedSetlists++;
+            }
+        }
+        if (avgSmoothnessValueLabel != null) {
+            avgSmoothnessValueLabel.setText(
+                    analyzedSetlists == 0 ? "—" : String.valueOf(Math.round(scoreSum / (double) analyzedSetlists))
+            );
+        }
+        if (flowTransitionsValueLabel != null) {
+            flowTransitionsValueLabel.setText(String.valueOf(totalTransitions));
         }
     }
 
@@ -282,7 +322,7 @@ public class DashboardFrame extends JFrame {
         JPanel badgeHolder = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 6));
         badgeHolder.setOpaque(false);
         badgeHolder.add(PlaceholderPanel.createPillBadge(
-                "Stage 2 · Catalog & Setlists",
+                "Stage 3 · Flow & Reports",
                 VibeTheme.ACCENT_SAGE_SOFT,
                 VibeTheme.ACCENT_SAGE
         ));
@@ -313,14 +353,19 @@ public class DashboardFrame extends JFrame {
         savedSetlistsValueLabel = findStatValueLabel(setlistsStatCard);
         statsRow.add(setlistsStatCard);
 
-        statsRow.add(createStatCard(
+        RoundedPanel smoothnessStatCard = createStatCard(
                 "Avg. Smoothness", "—", "Target 80+ (Smooth)",
                 VibeTheme.ACCENT_SAGE, VibeTheme.ACCENT_SAGE_SOFT
-        ));
-        statsRow.add(createStatCard(
-                "Flow Transitions", "0", "Scored in Stage 3",
+        );
+        avgSmoothnessValueLabel = findStatValueLabel(smoothnessStatCard);
+        statsRow.add(smoothnessStatCard);
+
+        RoundedPanel transitionsStatCard = createStatCard(
+                "Flow Transitions", "0", "Across saved setlists",
                 VibeTheme.ACCENT_LAVENDER, VibeTheme.ACCENT_LAVENDER_SOFT
-        ));
+        );
+        flowTransitionsValueLabel = findStatValueLabel(transitionsStatCard);
+        statsRow.add(transitionsStatCard);
 
         page.add(statsRow);
         page.add(Box.createVerticalStrut(20));
@@ -420,11 +465,11 @@ public class DashboardFrame extends JFrame {
         stagesList.setOpaque(false);
 
         stagesList.add(createStageRow("Stage 1", "Maven initialization & Swing dashboard", "Done", true));
-        stagesList.add(createStageRow("Stage 2", "Song catalog & setlist management", "Active", true));
-        stagesList.add(createStageRow("Stage 3", "BPM, key & energy transition scoring engine", "Planned", false));
+        stagesList.add(createStageRow("Stage 2", "Song catalog & setlist management", "Done", true));
+        stagesList.add(createStageRow("Stage 3", "BPM, key & energy transition scoring & reports", "Active", true));
         stagesList.add(createStageRow("Stage 4", "Greedy nearest-neighbour setlist optimizer", "Planned", false));
         stagesList.add(createStageRow("Stage 5", "SQLite & JDBC persistence layer", "Planned", false));
-        stagesList.add(createStageRow("Stage 6", "Complete GUI integration & reports", "Planned", false));
+        stagesList.add(createStageRow("Stage 6", "Complete GUI integration & polish", "Planned", false));
         stagesList.add(createStageRow("Stage 7", "JUnit 5 testing & final polishing", "Planned", false));
 
         roadmapCard.add(stagesList, BorderLayout.CENTER);
@@ -523,40 +568,6 @@ public class DashboardFrame extends JFrame {
         row.add(descLabel, BorderLayout.CENTER);
         row.add(statusLabel, BorderLayout.EAST);
         return row;
-    }
-
-    private PlaceholderPanel createFlowAnalyzerPlaceholder() {
-        return new PlaceholderPanel(
-                "Stage 3 Module",
-                VibeTheme.ACCENT_SAGE_SOFT,
-                VibeTheme.ACCENT_SAGE,
-                "Flow Analyzer",
-                "Evaluate track-to-track transitions based on tempo, key compatibility, and energy.",
-                List.of(
-                        "Compute 0–100 transition score between consecutive songs",
-                        "Classify each transition: SMOOTH (80–100), MODERATE (50–79), ROUGH JUMP (< 50)",
-                        "Provide clear human-readable explanations for every transition",
-                        "Visualize energy progression across the full setlist"
-                ),
-                () -> navigateTo(VIEW_DASHBOARD)
-        );
-    }
-
-    private PlaceholderPanel createReportsPlaceholder() {
-        return new PlaceholderPanel(
-                "Stage 6 Module",
-                VibeTheme.ACCENT_LAVENDER_SOFT,
-                VibeTheme.ACCENT_LAVENDER,
-                "Setlist Reports",
-                "Generate structured summaries of song order, transition diagnostics, and runtime.",
-                List.of(
-                        "Display ordered tracklist with individual transition scores",
-                        "Include full transition explanations and overall smoothness rating",
-                        "Calculate total runtime and stage time limit warnings",
-                        "Export-ready academic demonstration report view"
-                ),
-                () -> navigateTo(VIEW_DASHBOARD)
-        );
     }
 
     /**
