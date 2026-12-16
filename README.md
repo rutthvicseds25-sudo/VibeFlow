@@ -1,142 +1,80 @@
-# VibeFlow 🎵
+# VibeFlow
 
-### Music Setlist & Vibe-Flow Transition Builder
+VibeFlow is a Java desktop app for building music setlists and reviewing how smoothly songs transition by tempo, energy, and musical key.
 
-VibeFlow is a Java-based desktop application designed to help users create, organize and optimize music setlists. It focuses on building a smooth musical experience by considering factors such as BPM, energy levels and musical key.
+## Features
 
-Whether you're preparing a performance, organizing a playlist or planning a music event, VibeFlow aims to make setlist creation more intuitive and structured.
+- **Dashboard:** Live song and setlist counts, combined setlist runtime, average smoothness, energy progression, and recent setlists.
+- **Song Library:** Add, edit, delete, search, and sort songs with title, artist, BPM, musical key, energy, duration, and genre.
+- **My Setlists:** Create and edit setlists, set a target runtime, add and remove library songs, reorder tracks, prevent duplicates, and track remaining or over-target time.
+- **Flow Analyzer:** Analyze consecutive transitions using BPM (40%), energy (35%), and key compatibility (25%), with scores, labels, and explanations.
+- **Auto-Optimize:** Compare a greedy nearest-neighbour sequence with the current order; accept or keep the existing sequence.
+- **Reports:** Review track order, durations, runtime, flow scores, and warnings; export a plain-text report.
+- **Persistent data:** Songs, setlists, and ordered song membership are stored in SQLite.
 
----
+## Technologies
 
-## ✨ Features
+- Java 17 and Swing
+- Maven
+- JDBC with Xerial SQLite
+- JUnit 5
 
-### 🎶 Song Library
-- Add, edit and delete songs.
-- Store song details such as title, artist, BPM, musical key, energy level and duration.
-- Search songs by title or artist.
-- Sort songs using different attributes.
+## Requirements
 
-### 📋 Setlist Management
-- Create and manage named setlists.
-- Add and remove songs from setlists.
-- Arrange songs in a preferred order.
-- Track total runtime and compare it against a target duration.
-
-### 🎧 Musical Flow Analysis *(Planned)*
-- Evaluate transitions between consecutive songs.
-- Consider BPM continuity, energy levels and key compatibility.
-- Generate transition scores with explanations.
-
-### ⚡ Setlist Optimization *(Planned)*
-- Suggest song arrangements for smoother transitions.
-- Help create a balanced energy progression throughout a setlist.
-
-### 📊 Reports *(Planned)*
-- Display setlist summaries.
-- Show runtime information and transition analysis.
-
----
-
-## 🛠️ Technology Stack
-
-| Technology | Purpose |
-|---|---|
-| Java 17 | Core application development |
-| Java Swing | Desktop graphical user interface |
-| Maven | Project management and build automation |
-| JDBC | Database connectivity (planned) |
-| SQLite | Data persistence (planned) |
-
----
-
-## 🏗️ Project Structure
-
-```text
-VibeFlow/
-│
-├── src/
-│   └── main/
-│       └── java/
-│           └── com/
-│               └── vibeflow/
-│                   ├── model/
-│                   ├── repository/
-│                   ├── service/
-│                   ├── ui/
-│                   └── Main.java
-│
-├── pom.xml
-├── .gitignore
-└── README.md
-```
-
-*The package structure may expand as development progresses.*
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-Make sure you have the following installed:
-
-- Java Development Kit (JDK) 17 or later
+- JDK 17 or later
 - Apache Maven
-- Git
 
-### Clone the Repository
+## Setup, build, and run
 
-```bash
+Clone the repository and move into the project directory:
+
+```shell
 git clone https://github.com/rutthvicseds25-sudo/VibeFlow.git
-```
-
-### Navigate to the Project
-
-```bash
 cd VibeFlow
 ```
 
-### Build the Project
+Run the automated tests and create the self-contained executable JAR:
 
-```bash
-mvn clean compile
+```shell
+mvn clean test
+mvn clean package
 ```
 
-### Run the Application
+Launch VibeFlow from the project directory:
 
-```bash
-java -cp target/classes com.vibeflow.Main
+```shell
+java -jar target/vibeflow-1.0.0-SNAPSHOT.jar
 ```
 
----
+The packaged JAR contains the SQLite JDBC driver, service registration, and native libraries needed at runtime.
 
-## 🗺️ Development Roadmap
+## Database
 
-- [ ] Initial Java Swing dashboard
-- [ ] Song library and setlist management
-- [ ] Musical transition scoring
-- [ ] Automatic setlist optimization
-- [ ] SQLite database integration
-- [ ] Detailed reports and analysis
+On first launch, VibeFlow creates its database directory and schema automatically. The database is located at:
 
----
+```text
+${user.home}/.vibeflow/vibeflow.db
+```
 
-## 🎯 Project Objective
+For the default Windows user profile, this is `%USERPROFILE%\.vibeflow\vibeflow.db`. Database initialization failures are reported rather than silently switching to in-memory storage.
 
-The objective of VibeFlow is to combine music organization with basic musical analysis to help create better-structured and more cohesive setlists.
+## Project structure
 
-The project is being developed using Java and Object-Oriented Programming principles, with an emphasis on usability, modularity and practical application development.
+```text
+src/
+  main/java/com/vibeflow/
+    database/    SQLite connection and schema management
+    engine/      Setlist optimization
+    enums/       Musical keys, sort options, and transition labels
+    model/       Songs, setlists, and analysis results
+    repository/  Repository contracts and storage implementations
+    service/     Catalog, setlist, transition, and report logic
+    ui/          Swing screens and shared theme components
+  test/java/     Unit, regression, and SQLite persistence tests
+```
 
----
+## Team
 
-## 👩‍💻 Developer
-
-**Rutthvi T**
-**Sudiksha Lande**
-**Charis Sthuthi Israel**
-
-Developed as a team Java micro-project.
-
----
-
-*VibeFlow — Every song has a place. Every transition has a flow.* 🎶
+- Rutthvi T
+- Sudiksha Lande
+- Charis Sthuthi Israel

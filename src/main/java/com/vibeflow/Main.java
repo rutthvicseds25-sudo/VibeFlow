@@ -1,7 +1,9 @@
 package com.vibeflow;
 
+import com.vibeflow.database.DatabaseException;
 import com.vibeflow.ui.DashboardFrame;
 
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 
@@ -21,8 +23,17 @@ public class Main {
         }
 
         SwingUtilities.invokeLater(() -> {
-            DashboardFrame frame = new DashboardFrame();
-            frame.setVisible(true);
+            try {
+                DashboardFrame frame = new DashboardFrame();
+                frame.setVisible(true);
+            } catch (DatabaseException ex) {
+                JOptionPane.showMessageDialog(
+                        null,
+                        "VibeFlow could not open its SQLite database:\n" + ex.getMessage(),
+                        "Database Error",
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }
         });
     }
 }

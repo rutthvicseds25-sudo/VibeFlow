@@ -4,7 +4,9 @@ import com.vibeflow.util.TimeFormatUtil;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Domain model representing a named performance setlist containing an ordered list of songs.
@@ -61,6 +63,17 @@ public class Setlist {
     }
 
     public void setTracks(List<Song> newTracks) {
+        Set<Integer> songIds = new HashSet<>();
+        if (newTracks != null) {
+            for (Song song : newTracks) {
+                if (song == null) {
+                    throw new IllegalArgumentException("Setlist tracks cannot contain null songs.");
+                }
+                if (!songIds.add(song.getId())) {
+                    throw new IllegalArgumentException("A song cannot appear more than once in a setlist.");
+                }
+            }
+        }
         tracks.clear();
         if (newTracks != null) {
             tracks.addAll(newTracks);

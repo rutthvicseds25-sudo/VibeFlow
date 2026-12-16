@@ -90,7 +90,7 @@ public class ReportsPanel extends JPanel {
 
         JPanel badgePanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
         badgePanel.setOpaque(false);
-        badgePanel.add(PlaceholderPanel.createPillBadge(
+        badgePanel.add(UiComponents.createPillBadge(
                 "Plain-Text Export · .txt",
                 VibeTheme.ACCENT_LAVENDER_SOFT,
                 VibeTheme.ACCENT_LAVENDER

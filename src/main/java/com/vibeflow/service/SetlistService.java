@@ -6,8 +6,10 @@ import com.vibeflow.repository.SetlistRepository;
 import com.vibeflow.repository.SongRepository;
 import com.vibeflow.util.ValidationException;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Business service for creating setlists, managing target durations,
@@ -42,7 +44,22 @@ public class SetlistService {
 
     public Setlist updateTargetDuration(int setlistId, String targetMinutesText) {
         Setlist setlist = requireSetlist(setlistId);
+        return updateSetlist(setlistId, setlist.getName(), targetMinutesText);
+    }
+
+    public Setlist updateSetlist(int setlistId, String name, String targetMinutesText) {
+        Setlist setlist = requireSetlist(setlistId);
+        if (name == null || name.isBlank()) {
+            throw new ValidationException("Please enter a setlist name.");
+        }
         int targetMinutes = parsePositiveMinutes(targetMinutesText);
+        String trimmedName = name.trim();
+        for (Setlist existing : setlistRepository.findAll()) {
+            if (existing.getId() != setlistId && existing.getName().equalsIgnoreCase(trimmedName)) {
+                throw new ValidationException("A setlist named '" + trimmedName + "' already exists.");
+            }
+        }
+        setlist.setName(trimmedName);
         setlist.setTargetDurationMinutes(targetMinutes);
         setlistRepository.update(setlist);
         return setlist;
@@ -92,6 +109,36 @@ public class SetlistService {
             throw new ValidationException("Selected track is already at the bottom.");
         }
         setlist.moveTrack(trackIndex, trackIndex + 1);
+        setlistRepository.update(setlist);
+        return setlist;
+    }
+
+    /**
+     * Applies an optimized track sequence to an existing setlist after verifying
+     * that all original songs are preserved without duplicates.
+     */
+    public Setlist applyTrackOrder(int setlistId, List<Song> orderedTracks) {
+        Setlist setlist = requireSetlist(setlistId);
+        if (orderedTracks == null || orderedTracks.size() != setlist.getTrackCount()) {
+            throw new ValidationException("Optimized sequence does not match the current setlist tracks.");
+        }
+
+        Set<Integer> expectedIds = new HashSet<>();
+        for (Song track : setlist.getTracks()) {
+            expectedIds.add(track.getId());
+        }
+
+        Set<Integer> incomingIds = new HashSet<>();
+        for (Song track : orderedTracks) {
+            if (track == null || !incomingIds.add(track.getId())) {
+                throw new ValidationException("Optimized sequence contains duplicate or missing songs.");
+            }
+        }
+        if (!expectedIds.equals(incomingIds)) {
+            throw new ValidationException("Optimized sequence must contain the exact same songs as the setlist.");
+        }
+
+        setlist.setTracks(orderedTracks);
         setlistRepository.update(setlist);
         return setlist;
     }

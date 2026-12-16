@@ -89,7 +89,7 @@ public class FlowAnalyzerPanel extends JPanel {
 
         JPanel badgePanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
         badgePanel.setOpaque(false);
-        badgePanel.add(PlaceholderPanel.createPillBadge(
+        badgePanel.add(UiComponents.createPillBadge(
                 "Scoring Engine · Active",
                 VibeTheme.ACCENT_SAGE_SOFT,
                 VibeTheme.ACCENT_SAGE

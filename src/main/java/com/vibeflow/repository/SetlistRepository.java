@@ -6,9 +6,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Persistence contract for Setlist entities and their ordered tracks.
- * Currently backed by an in-memory repository in Stage 2 and designed to be
- * swapped with an SQLite/JDBC implementation in Stage 5 without altering services or UI.
+ * Persistence contract for Setlists and their ordered tracks, with in-memory and SQLite/JDBC implementations.
  */
 public interface SetlistRepository {
 

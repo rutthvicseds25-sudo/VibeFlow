@@ -12,8 +12,13 @@ import javax.swing.ListSelectionModel;
 import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.RoundRectangle2D;
 
 /**
  * Shared Swing styling helpers to keep tables, inputs, and dropdowns visually consistent
@@ -115,6 +120,28 @@ public final class UiComponents {
         JLabel label = new JLabel(text);
         label.setFont(VibeTheme.FONT_CAPTION);
         label.setForeground(VibeTheme.TEXT_SECONDARY);
+        return label;
+    }
+
+    public static JLabel createPillBadge(String text, Color background, Color foreground) {
+        JLabel label = new JLabel(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(background);
+                    g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 14, 14));
+                } finally {
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
+        label.setFont(VibeTheme.FONT_BADGE);
+        label.setForeground(foreground);
+        label.setOpaque(false);
+        label.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
         return label;
     }
 }

@@ -102,6 +102,20 @@ class TransitionAnalyzerTest {
     }
 
     @Test
+    void appliesConfiguredWeightsToAllThreeTransitionFactors() {
+        Song from = new Song(1, "From", "Artist", 120, MusicalKey.C_MAJOR, 4, 200, "");
+        Song to = new Song(2, "To", "Artist", 130, MusicalKey.G_MAJOR, 6, 200, "");
+
+        TransitionResult result = analyzer.analyzeTransition(1, from, to);
+
+        assertEquals(70.0, result.getBpmScore());
+        assertEquals(70.0, result.getEnergyScore());
+        assertEquals(82.0, result.getKeyScore());
+        assertEquals(73, result.getFinalScore());
+        assertTrue(result.getExplanation().contains("Key relation: Adjacent Fifth"));
+    }
+
+    @Test
     void distinguishesCompatibleAndIncompatibleMusicalKeys() {
         Song base = new Song(1, "Base", "Artist", 120, MusicalKey.C_MAJOR, 5, 200, "");
         Song relativeMinor = new Song(2, "Relative", "Artist", 120, MusicalKey.A_MINOR, 5, 200, "");
@@ -163,5 +177,13 @@ class TransitionAnalyzerTest {
         TransitionResult nullSongResult = analyzer.analyzeTransition(2, null, completeB);
         assertTrue(nullSongResult.isEstimated());
         assertEquals(50, nullSongResult.getFinalScore());
+
+        Setlist incompleteSetlist = new Setlist(5, "Incomplete", 10);
+        incompleteSetlist.addTrack(incompleteA);
+        incompleteSetlist.addTrack(completeB);
+        SetlistAnalysis analysis = analyzer.analyzeSetlist(incompleteSetlist);
+        assertTrue(analysis.hasTransitions());
+        assertEquals(1, analysis.getEstimatedCount());
+        assertNotNull(analysis.getOverallSmoothnessScore());
     }
 }

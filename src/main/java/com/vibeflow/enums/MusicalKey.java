@@ -2,7 +2,7 @@ package com.vibeflow.enums;
 
 /**
  * Standard 24 major and minor musical keys with Camelot wheel codes
- * to support both Stage 2 catalog entry and Stage 3 harmonic compatibility scoring.
+ * to support catalog entry and harmonic compatibility scoring.
  */
 public enum MusicalKey {
     C_MAJOR("C Major", "8B"),

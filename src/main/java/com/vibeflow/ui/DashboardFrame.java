@@ -2,14 +2,16 @@ package com.vibeflow.ui;
 
 import com.vibeflow.model.Setlist;
 import com.vibeflow.model.SetlistAnalysis;
-import com.vibeflow.repository.InMemorySetlistRepository;
-import com.vibeflow.repository.InMemorySongRepository;
+import com.vibeflow.database.DatabaseManager;
 import com.vibeflow.repository.SetlistRepository;
 import com.vibeflow.repository.SongRepository;
+import com.vibeflow.repository.SqliteSetlistRepository;
+import com.vibeflow.repository.SqliteSongRepository;
 import com.vibeflow.service.ReportService;
 import com.vibeflow.service.SetlistService;
 import com.vibeflow.service.SongService;
 import com.vibeflow.service.TransitionAnalyzer;
+import com.vibeflow.util.TimeFormatUtil;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -36,12 +38,12 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Main application window for VibeFlow featuring minimal sidebar navigation,
- * a warm ivory dashboard with statistics and quick actions, and placeholder views
- * for upcoming modules.
+ * a warm ivory dashboard with statistics and navigation to each workspace module.
  */
 public class DashboardFrame extends JFrame {
 
@@ -56,13 +58,13 @@ public class DashboardFrame extends JFrame {
     private final Map<String, NavButton> navButtons = new LinkedHashMap<>();
     private String activeView = VIEW_DASHBOARD;
 
-    // Repositories & services (temporary in-memory storage until SQLite integration)
-    private final SongRepository songRepository = new InMemorySongRepository();
-    private final SetlistRepository setlistRepository = new InMemorySetlistRepository();
-    private final SongService songService = new SongService(songRepository, setlistRepository);
-    private final SetlistService setlistService = new SetlistService(setlistRepository, songRepository);
-    private final TransitionAnalyzer transitionAnalyzer = new TransitionAnalyzer();
-    private final ReportService reportService = new ReportService(transitionAnalyzer);
+    private final DatabaseManager databaseManager;
+    private final SongRepository songRepository;
+    private final SetlistRepository setlistRepository;
+    private final SongService songService;
+    private final SetlistService setlistService;
+    private final TransitionAnalyzer transitionAnalyzer;
+    private final ReportService reportService;
 
     private SongLibraryPanel songLibraryPanel;
     private SetlistPanel setlistPanel;
@@ -71,10 +73,19 @@ public class DashboardFrame extends JFrame {
     private JLabel catalogSongsValueLabel;
     private JLabel savedSetlistsValueLabel;
     private JLabel avgSmoothnessValueLabel;
-    private JLabel flowTransitionsValueLabel;
+    private JLabel totalRuntimeValueLabel;
+    private FlowPreviewChart flowPreviewChart;
+    private JPanel recentSetlistsPanel;
 
     public DashboardFrame() {
         super("VibeFlow — Music Setlist & Vibe-Flow Transition Builder");
+        databaseManager = new DatabaseManager();
+        songRepository = new SqliteSongRepository(databaseManager);
+        setlistRepository = new SqliteSetlistRepository(databaseManager);
+        songService = new SongService(songRepository, setlistRepository);
+        setlistService = new SetlistService(setlistRepository, songRepository);
+        transitionAnalyzer = new TransitionAnalyzer();
+        reportService = new ReportService(transitionAnalyzer);
         initializeFrame();
         buildLayout();
         refreshDashboardStats();
@@ -138,28 +149,28 @@ public class DashboardFrame extends JFrame {
 
         sidebar.add(topSection, BorderLayout.NORTH);
 
-        // Bottom subtle stage badge card
+        // Bottom workspace note
         JPanel bottomSection = new JPanel(new BorderLayout());
         bottomSection.setOpaque(false);
         bottomSection.setBorder(BorderFactory.createEmptyBorder(16, 18, 22, 18));
 
-        RoundedPanel stageCard = new RoundedPanel(12, VibeTheme.BG_CARD, VibeTheme.BORDER_SUBTLE, false);
-        stageCard.setLayout(new BoxLayout(stageCard, BoxLayout.Y_AXIS));
-        stageCard.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+        RoundedPanel noteCard = new RoundedPanel(12, VibeTheme.BG_CARD, VibeTheme.BORDER_SUBTLE, false);
+        noteCard.setLayout(new BoxLayout(noteCard, BoxLayout.Y_AXIS));
+        noteCard.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
 
-        JLabel stageTitle = new JLabel("Stage 3 · Flow & Reports");
-        stageTitle.setFont(VibeTheme.FONT_BODY_MEDIUM);
-        stageTitle.setForeground(VibeTheme.TEXT_PRIMARY);
+        JLabel noteTitle = new JLabel("Make every transition count");
+        noteTitle.setFont(VibeTheme.FONT_BODY_MEDIUM);
+        noteTitle.setForeground(VibeTheme.TEXT_PRIMARY);
 
-        JLabel stageDesc = new JLabel("In-Memory · Java 17 · Swing");
-        stageDesc.setFont(VibeTheme.FONT_CAPTION);
-        stageDesc.setForeground(VibeTheme.TEXT_SECONDARY);
+        JLabel noteDescription = new JLabel("Build a set that feels like yours.");
+        noteDescription.setFont(VibeTheme.FONT_CAPTION);
+        noteDescription.setForeground(VibeTheme.TEXT_SECONDARY);
 
-        stageCard.add(stageTitle);
-        stageCard.add(Box.createVerticalStrut(3));
-        stageCard.add(stageDesc);
+        noteCard.add(noteTitle);
+        noteCard.add(Box.createVerticalStrut(3));
+        noteCard.add(noteDescription);
 
-        bottomSection.add(stageCard, BorderLayout.CENTER);
+        bottomSection.add(noteCard, BorderLayout.CENTER);
         sidebar.add(bottomSection, BorderLayout.SOUTH);
 
         return sidebar;
@@ -270,24 +281,31 @@ public class DashboardFrame extends JFrame {
         if (savedSetlistsValueLabel != null) {
             savedSetlistsValueLabel.setText(String.valueOf(setlistService.getSetlistCount()));
         }
-        int totalTransitions = 0;
+        List<Setlist> setlists = setlistService.getAllSetlists();
+        long totalRuntimeSeconds = 0;
         int scoreSum = 0;
         int analyzedSetlists = 0;
-        for (Setlist setlist : setlistService.getAllSetlists()) {
+        for (Setlist setlist : setlists) {
+            totalRuntimeSeconds += setlist.getTotalDurationSeconds();
             SetlistAnalysis analysis = transitionAnalyzer.analyzeSetlist(setlist);
-            totalTransitions += analysis.getTransitions().size();
             if (analysis.getOverallSmoothnessScore() != null) {
                 scoreSum += analysis.getOverallSmoothnessScore();
                 analyzedSetlists++;
             }
         }
+        if (flowPreviewChart != null) {
+            flowPreviewChart.setTracks(setlists.isEmpty()
+                    ? java.util.List.of()
+                    : setlists.get(setlists.size() - 1).getTracks());
+        }
+        refreshRecentSetlists(setlists);
         if (avgSmoothnessValueLabel != null) {
             avgSmoothnessValueLabel.setText(
                     analyzedSetlists == 0 ? "—" : String.valueOf(Math.round(scoreSum / (double) analyzedSetlists))
             );
         }
-        if (flowTransitionsValueLabel != null) {
-            flowTransitionsValueLabel.setText(String.valueOf(totalTransitions));
+        if (totalRuntimeValueLabel != null) {
+            totalRuntimeValueLabel.setText(TimeFormatUtil.formatMinutesSeconds(totalRuntimeSeconds));
         }
     }
 
@@ -307,11 +325,11 @@ public class DashboardFrame extends JFrame {
         titleGroup.setLayout(new BoxLayout(titleGroup, BoxLayout.Y_AXIS));
         titleGroup.setOpaque(false);
 
-        JLabel pageTitle = new JLabel("Dashboard");
+        JLabel pageTitle = new JLabel("Welcome to VibeFlow");
         pageTitle.setFont(VibeTheme.FONT_PAGE_TITLE);
         pageTitle.setForeground(VibeTheme.TEXT_PRIMARY);
 
-        JLabel pageSubtitle = new JLabel("Overview of your music catalog, setlist flow, and upcoming modules.");
+        JLabel pageSubtitle = new JLabel("Shape your song collection into a setlist with a flow all its own.");
         pageSubtitle.setFont(VibeTheme.FONT_BODY);
         pageSubtitle.setForeground(VibeTheme.TEXT_SECONDARY);
 
@@ -321,8 +339,8 @@ public class DashboardFrame extends JFrame {
 
         JPanel badgeHolder = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 6));
         badgeHolder.setOpaque(false);
-        badgeHolder.add(PlaceholderPanel.createPillBadge(
-                "Stage 3 · Flow & Reports",
+        badgeHolder.add(UiComponents.createPillBadge(
+                "Your music workspace",
                 VibeTheme.ACCENT_SAGE_SOFT,
                 VibeTheme.ACCENT_SAGE
         ));
@@ -361,10 +379,10 @@ public class DashboardFrame extends JFrame {
         statsRow.add(smoothnessStatCard);
 
         RoundedPanel transitionsStatCard = createStatCard(
-                "Flow Transitions", "0", "Across saved setlists",
-                VibeTheme.ACCENT_LAVENDER, VibeTheme.ACCENT_LAVENDER_SOFT
+                "Setlist Runtime", "0:00", "Combined across saved setlists",
+                VibeTheme.ACCENT_SAGE, VibeTheme.ACCENT_SAGE_SOFT
         );
-        flowTransitionsValueLabel = findStatValueLabel(transitionsStatCard);
+        totalRuntimeValueLabel = findStatValueLabel(transitionsStatCard);
         statsRow.add(transitionsStatCard);
 
         page.add(statsRow);
@@ -415,7 +433,7 @@ public class DashboardFrame extends JFrame {
         page.add(quickActionsCard);
         page.add(Box.createVerticalStrut(20));
 
-        // 4. Lower Split Row (Flow Curve Preview + Stage Roadmap)
+        // 4. Lower Split Row (Flow Curve Preview + Recent Setlists)
         JPanel lowerRow = new JPanel(new GridLayout(1, 2, 18, 0));
         lowerRow.setOpaque(false);
         lowerRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -431,7 +449,7 @@ public class DashboardFrame extends JFrame {
         chartTitle.setFont(VibeTheme.FONT_SECTION_TITLE);
         chartTitle.setForeground(VibeTheme.TEXT_PRIMARY);
 
-        JLabel chartSubtitle = new JLabel("Sample profile · Live setlist data connects in Stage 3");
+        JLabel chartSubtitle = new JLabel("Energy progression from your most recent setlist");
         chartSubtitle.setFont(VibeTheme.FONT_CAPTION);
         chartSubtitle.setForeground(VibeTheme.TEXT_MUTED);
 
@@ -444,38 +462,37 @@ public class DashboardFrame extends JFrame {
 
         chartHeader.add(chartTextGroup, BorderLayout.WEST);
         chartHeader.add(
-                PlaceholderPanel.createPillBadge("Preview", VibeTheme.ACCENT_LAVENDER_SOFT, VibeTheme.ACCENT_LAVENDER),
+                UiComponents.createPillBadge("Energy flow", VibeTheme.ACCENT_LAVENDER_SOFT, VibeTheme.ACCENT_LAVENDER),
                 BorderLayout.EAST
         );
 
         chartCard.add(chartHeader, BorderLayout.NORTH);
-        chartCard.add(new FlowPreviewChart(), BorderLayout.CENTER);
+        flowPreviewChart = new FlowPreviewChart();
+        chartCard.add(flowPreviewChart, BorderLayout.CENTER);
 
-        // Right: Staged Build Progress
-        RoundedPanel roadmapCard = new RoundedPanel(new BorderLayout(0, 12));
-        roadmapCard.setBorder(BorderFactory.createEmptyBorder(20, 24, 18, 24));
+        // Right: Recent saved setlists
+        RoundedPanel recentCard = new RoundedPanel(new BorderLayout(0, 12));
+        recentCard.setBorder(BorderFactory.createEmptyBorder(20, 24, 18, 24));
 
-        JLabel roadmapTitle = new JLabel("Build Stages & Architecture");
-        roadmapTitle.setFont(VibeTheme.FONT_SECTION_TITLE);
-        roadmapTitle.setForeground(VibeTheme.TEXT_PRIMARY);
-        roadmapCard.add(roadmapTitle, BorderLayout.NORTH);
+        JPanel recentHeader = new JPanel(new BorderLayout());
+        recentHeader.setOpaque(false);
+        JLabel recentTitle = new JLabel("Recent Setlists");
+        recentTitle.setFont(VibeTheme.FONT_SECTION_TITLE);
+        recentTitle.setForeground(VibeTheme.TEXT_PRIMARY);
 
-        JPanel stagesList = new JPanel();
-        stagesList.setLayout(new BoxLayout(stagesList, BoxLayout.Y_AXIS));
-        stagesList.setOpaque(false);
+        StyledButton viewSetlistsButton = new StyledButton("View All", StyledButton.Variant.SECONDARY);
+        viewSetlistsButton.addActionListener(e -> navigateTo(VIEW_MY_SETLISTS));
+        recentHeader.add(recentTitle, BorderLayout.WEST);
+        recentHeader.add(viewSetlistsButton, BorderLayout.EAST);
+        recentCard.add(recentHeader, BorderLayout.NORTH);
 
-        stagesList.add(createStageRow("Stage 1", "Maven initialization & Swing dashboard", "Done", true));
-        stagesList.add(createStageRow("Stage 2", "Song catalog & setlist management", "Done", true));
-        stagesList.add(createStageRow("Stage 3", "BPM, key & energy transition scoring & reports", "Active", true));
-        stagesList.add(createStageRow("Stage 4", "Greedy nearest-neighbour setlist optimizer", "Planned", false));
-        stagesList.add(createStageRow("Stage 5", "SQLite & JDBC persistence layer", "Planned", false));
-        stagesList.add(createStageRow("Stage 6", "Complete GUI integration & polish", "Planned", false));
-        stagesList.add(createStageRow("Stage 7", "JUnit 5 testing & final polishing", "Planned", false));
-
-        roadmapCard.add(stagesList, BorderLayout.CENTER);
+        recentSetlistsPanel = new JPanel();
+        recentSetlistsPanel.setLayout(new BoxLayout(recentSetlistsPanel, BoxLayout.Y_AXIS));
+        recentSetlistsPanel.setOpaque(false);
+        recentCard.add(recentSetlistsPanel, BorderLayout.CENTER);
 
         lowerRow.add(chartCard);
-        lowerRow.add(roadmapCard);
+        lowerRow.add(recentCard);
 
         page.add(lowerRow);
         page.add(Box.createVerticalGlue());
@@ -546,28 +563,49 @@ public class DashboardFrame extends JFrame {
         return null;
     }
 
-    private JPanel createStageRow(String stage, String description, String statusText, boolean highlighted) {
-        JPanel row = new JPanel(new BorderLayout(10, 0));
-        row.setOpaque(false);
-        row.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
+    private void refreshRecentSetlists(List<Setlist> setlists) {
+        if (recentSetlistsPanel == null) {
+            return;
+        }
+        recentSetlistsPanel.removeAll();
+        if (setlists.isEmpty()) {
+            JLabel emptyState = new JLabel("Your setlists will appear here once you create one.");
+            emptyState.setFont(VibeTheme.FONT_BODY);
+            emptyState.setForeground(VibeTheme.TEXT_SECONDARY);
+            emptyState.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+            recentSetlistsPanel.add(emptyState);
+        } else {
+            int displayedCount = 0;
+            for (int i = setlists.size() - 1; i >= 0 && displayedCount < 5; i--, displayedCount++) {
+                Setlist setlist = setlists.get(i);
+                JPanel row = new JPanel(new BorderLayout(10, 0));
+                row.setOpaque(false);
+                row.setBorder(BorderFactory.createEmptyBorder(9, 2, 9, 2));
+                row.setToolTipText(setlist.getName());
 
-        JLabel stageLabel = new JLabel(stage);
-        stageLabel.setFont(VibeTheme.FONT_BODY_MEDIUM);
-        stageLabel.setForeground(highlighted ? VibeTheme.ACCENT_SAGE : VibeTheme.TEXT_SECONDARY);
-        stageLabel.setPreferredSize(new Dimension(62, 20));
+                JLabel name = new JLabel(setlist.getName());
+                name.setFont(VibeTheme.FONT_BODY_MEDIUM);
+                name.setForeground(VibeTheme.TEXT_PRIMARY);
 
-        JLabel descLabel = new JLabel(description);
-        descLabel.setFont(VibeTheme.FONT_CAPTION);
-        descLabel.setForeground(highlighted ? VibeTheme.TEXT_PRIMARY : VibeTheme.TEXT_SECONDARY);
+                JLabel details = new JLabel(setlist.getTrackCount() + " songs  ·  "
+                        + setlist.getFormattedTotalDuration());
+                details.setFont(VibeTheme.FONT_CAPTION);
+                details.setForeground(VibeTheme.TEXT_SECONDARY);
+                details.setHorizontalAlignment(SwingConstants.RIGHT);
 
-        JLabel statusLabel = new JLabel(statusText);
-        statusLabel.setFont(VibeTheme.FONT_BADGE);
-        statusLabel.setForeground(highlighted ? VibeTheme.ACCENT_SAGE : VibeTheme.TEXT_MUTED);
-
-        row.add(stageLabel, BorderLayout.WEST);
-        row.add(descLabel, BorderLayout.CENTER);
-        row.add(statusLabel, BorderLayout.EAST);
-        return row;
+                row.add(name, BorderLayout.CENTER);
+                row.add(details, BorderLayout.EAST);
+                recentSetlistsPanel.add(row);
+                if (i > 0 && displayedCount < 4) {
+                    JPanel divider = new JPanel();
+                    divider.setBackground(VibeTheme.BORDER_SUBTLE);
+                    divider.setMaximumSize(new Dimension(Integer.MAX_VALUE, 1));
+                    recentSetlistsPanel.add(divider);
+                }
+            }
+        }
+        recentSetlistsPanel.revalidate();
+        recentSetlistsPanel.repaint();
     }
 
     /**

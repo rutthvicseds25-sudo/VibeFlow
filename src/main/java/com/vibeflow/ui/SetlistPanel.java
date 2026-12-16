@@ -1,9 +1,13 @@
 package com.vibeflow.ui;
 
+import com.vibeflow.database.DatabaseException;
+import com.vibeflow.engine.SetlistOptimizer;
+import com.vibeflow.model.OptimizationResult;
 import com.vibeflow.model.Setlist;
 import com.vibeflow.model.Song;
 import com.vibeflow.service.SetlistService;
 import com.vibeflow.service.SongService;
+import com.vibeflow.service.TransitionAnalyzer;
 import com.vibeflow.util.TimeFormatUtil;
 import com.vibeflow.util.ValidationException;
 
@@ -15,10 +19,12 @@ import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.AbstractTableModel;
@@ -38,6 +44,7 @@ public class SetlistPanel extends JPanel {
 
     private final SetlistService setlistService;
     private final SongService songService;
+    private final SetlistOptimizer setlistOptimizer = new SetlistOptimizer(new TransitionAnalyzer());
     private final Runnable onDataChanged;
 
     // Left panel controls
@@ -106,10 +113,10 @@ public class SetlistPanel extends JPanel {
 
         JPanel badgePanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
         badgePanel.setOpaque(false);
-        badgePanel.add(PlaceholderPanel.createPillBadge(
-                "Session Memory · Stage 2",
-                VibeTheme.ACCENT_PINK_SOFT,
-                VibeTheme.ACCENT_PINK
+        badgePanel.add(UiComponents.createPillBadge(
+                "SQLite · Persistent",
+                VibeTheme.ACCENT_SAGE_SOFT,
+                VibeTheme.ACCENT_SAGE
         ));
 
         headerRow.add(titleGroup, BorderLayout.WEST);
@@ -204,9 +211,13 @@ public class SetlistPanel extends JPanel {
 
         JPanel listFooter = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         listFooter.setOpaque(false);
+        StyledButton editSetlistBtn = new StyledButton("Edit Selected", StyledButton.Variant.SECONDARY);
+        editSetlistBtn.addActionListener(e -> handleEditSetlist());
         StyledButton deleteSetlistBtn = new StyledButton("Delete Selected", StyledButton.Variant.SECONDARY);
         deleteSetlistBtn.setForeground(VibeTheme.ACCENT_PINK);
         deleteSetlistBtn.addActionListener(e -> handleDeleteSetlist());
+        listFooter.add(editSetlistBtn);
+        listFooter.add(Box.createHorizontalStrut(8));
         listFooter.add(deleteSetlistBtn);
         listCard.add(listFooter, BorderLayout.SOUTH);
 
@@ -284,11 +295,14 @@ public class SetlistPanel extends JPanel {
 
         JPanel controlsBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         controlsBar.setOpaque(false);
+        StyledButton optimizeBtn = new StyledButton("Auto-Optimize", StyledButton.Variant.PRIMARY);
+        optimizeBtn.addActionListener(e -> handleOptimize());
         moveUpBtn.addActionListener(e -> handleMoveTrack(true));
         moveDownBtn.addActionListener(e -> handleMoveTrack(false));
         removeTrackBtn.setForeground(VibeTheme.ACCENT_PINK);
         removeTrackBtn.addActionListener(e -> handleRemoveTrack());
 
+        controlsBar.add(optimizeBtn);
         controlsBar.add(moveUpBtn);
         controlsBar.add(moveDownBtn);
         controlsBar.add(removeTrackBtn);
@@ -334,7 +348,7 @@ public class SetlistPanel extends JPanel {
             showCreateFeedback("Created \"" + created.getName() + "\".", false);
             refreshAll();
             notifyDataChanged();
-        } catch (ValidationException ex) {
+        } catch (ValidationException | DatabaseException ex) {
             showCreateFeedback(ex.getMessage(), true);
         }
     }
@@ -345,11 +359,109 @@ public class SetlistPanel extends JPanel {
             showCreateFeedback("Select a setlist to delete.", true);
             return;
         }
-        setlistService.deleteSetlist(current.getId());
-        selectedSetlistId = null;
-        showCreateFeedback("Deleted \"" + current.getName() + "\".", false);
-        refreshAll();
-        notifyDataChanged();
+        try {
+            setlistService.deleteSetlist(current.getId());
+            selectedSetlistId = null;
+            showCreateFeedback("Deleted \"" + current.getName() + "\".", false);
+            refreshAll();
+            notifyDataChanged();
+        } catch (DatabaseException ex) {
+            showCreateFeedback("Could not delete setlist: " + ex.getMessage(), true);
+        }
+    }
+
+    private void handleEditSetlist() {
+        Setlist selected = setlistJList.getSelectedValue();
+        if (selected == null) {
+            showCreateFeedback("Select a setlist to edit.", true);
+            return;
+        }
+
+        JTextField nameField = UiComponents.createTextField(18);
+        nameField.setText(selected.getName());
+        JTextField targetField = UiComponents.createTextField(8);
+        targetField.setText(String.valueOf(selected.getTargetDurationMinutes()));
+        JPanel form = new JPanel(new GridLayout(0, 1, 0, 6));
+        form.add(new JLabel("Setlist name"));
+        form.add(nameField);
+        form.add(new JLabel("Target duration (minutes)"));
+        form.add(targetField);
+        int choice = JOptionPane.showConfirmDialog(
+                this, form, "Edit Setlist", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE
+        );
+        if (choice != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        try {
+            Setlist updated = setlistService.updateSetlist(selected.getId(), nameField.getText(), targetField.getText());
+            selectedSetlistId = updated.getId();
+            refreshAll();
+            notifyDataChanged();
+            showCreateFeedback("Updated \"" + updated.getName() + "\".", false);
+        } catch (ValidationException | DatabaseException ex) {
+            showCreateFeedback("Could not update setlist: " + ex.getMessage(), true);
+        }
+    }
+
+    private void handleOptimize() {
+        if (selectedSetlistId == null) {
+            showTrackFeedback("Create or select a setlist first.", true);
+            return;
+        }
+        Setlist setlist = setlistService.findSetlistById(selectedSetlistId);
+        OptimizationResult result = setlistOptimizer.optimize(setlist);
+        if (result.getOriginalOrder().size() < 2) {
+            showTrackFeedback(result.getSummaryMessage(), true);
+            return;
+        }
+
+        String comparison = "Original flow: "
+                + result.getOriginalAnalysis().getOverallSmoothnessScore() + "/100\n"
+                + "Optimized flow: "
+                + result.getOptimizedAnalysis().getOverallSmoothnessScore() + "/100\n\n"
+                + "ORIGINAL ORDER\n" + formatTrackOrder(result.getOriginalOrder())
+                + "\nOPTIMIZED ORDER\n" + formatTrackOrder(result.getOptimizedOrder())
+                + "\n" + result.getSummaryMessage();
+        JTextArea comparisonArea = new JTextArea(comparison, 18, 54);
+        comparisonArea.setEditable(false);
+        comparisonArea.setLineWrap(true);
+        comparisonArea.setWrapStyleWord(true);
+        comparisonArea.setBackground(VibeTheme.BG_CARD);
+        comparisonArea.setForeground(VibeTheme.TEXT_PRIMARY);
+        comparisonArea.setFont(VibeTheme.FONT_BODY);
+        int choice = JOptionPane.showOptionDialog(
+                this,
+                new JScrollPane(comparisonArea),
+                "Auto-Optimize · " + setlist.getName(),
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.PLAIN_MESSAGE,
+                null,
+                new String[]{"Accept Optimized Order", "Keep Current Order"},
+                "Accept Optimized Order"
+        );
+        if (choice != 0) {
+            showTrackFeedback("Kept the current song order.", false);
+            return;
+        }
+
+        try {
+            setlistService.applyTrackOrder(setlist.getId(), result.getOptimizedOrder());
+            refreshSetlistListOnly();
+            refreshActiveSetlistDetails();
+            notifyDataChanged();
+            showTrackFeedback("Optimized order saved to the database.", false);
+        } catch (ValidationException | DatabaseException ex) {
+            showTrackFeedback("Could not save optimized order: " + ex.getMessage(), true);
+        }
+    }
+
+    private static String formatTrackOrder(List<Song> tracks) {
+        StringBuilder order = new StringBuilder();
+        for (int i = 0; i < tracks.size(); i++) {
+            order.append(i + 1).append(". ").append(tracks.get(i).getTitle()).append('\n');
+        }
+        return order.toString();
     }
 
     private void handleUpdateTarget() {
@@ -363,7 +475,7 @@ public class SetlistPanel extends JPanel {
             refreshActiveSetlistDetails();
             notifyDataChanged();
             showTrackFeedback("Updated target duration to " + updated.getTargetDurationMinutes() + " min.", false);
-        } catch (ValidationException ex) {
+        } catch (ValidationException | DatabaseException ex) {
             showTrackFeedback(ex.getMessage(), true);
         }
     }
@@ -384,7 +496,7 @@ public class SetlistPanel extends JPanel {
             refreshActiveSetlistDetails();
             notifyDataChanged();
             showTrackFeedback("Added \"" + selectedSong.getTitle() + "\" to setlist.", false);
-        } catch (ValidationException ex) {
+        } catch (ValidationException | DatabaseException ex) {
             showTrackFeedback(ex.getMessage(), true);
         }
     }
@@ -404,7 +516,7 @@ public class SetlistPanel extends JPanel {
             refreshActiveSetlistDetails();
             notifyDataChanged();
             showTrackFeedback("Removed selected track.", false);
-        } catch (ValidationException ex) {
+        } catch (ValidationException | DatabaseException ex) {
             showTrackFeedback(ex.getMessage(), true);
         }
     }
@@ -432,7 +544,7 @@ public class SetlistPanel extends JPanel {
             }
             notifyDataChanged();
             showTrackFeedback("Updated track order.", false);
-        } catch (ValidationException ex) {
+        } catch (ValidationException | DatabaseException ex) {
             showTrackFeedback(ex.getMessage(), true);
         }
     }
@@ -456,13 +568,14 @@ public class SetlistPanel extends JPanel {
     }
 
     private void refreshSetlistListOnly() {
+        Integer desiredSetlistId = selectedSetlistId;
         List<Setlist> all = setlistService.getAllSetlists();
         setlistListModel.clear();
         int matchIndex = -1;
         for (int i = 0; i < all.size(); i++) {
             Setlist sl = all.get(i);
             setlistListModel.addElement(sl);
-            if (selectedSetlistId != null && sl.getId() == selectedSetlistId) {
+            if (desiredSetlistId != null && sl.getId() == desiredSetlistId) {
                 matchIndex = i;
             }
         }
@@ -590,7 +703,7 @@ public class SetlistPanel extends JPanel {
                 case 1 -> song.getTitle();
                 case 2 -> song.getArtist();
                 case 3 -> song.getFormattedBpm();
-                case 4 -> song.getMusicalKey().getDisplayName();
+                case 4 -> song.getMusicalKey() == null ? "Unknown" : song.getMusicalKey().getDisplayName();
                 case 5 -> song.getEnergyLevel() + " / 10";
                 case 6 -> song.getFormattedDuration();
                 default -> "";

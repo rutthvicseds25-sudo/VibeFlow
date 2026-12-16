@@ -1,5 +1,6 @@
 package com.vibeflow.ui;
 
+import com.vibeflow.database.DatabaseException;
 import com.vibeflow.enums.MusicalKey;
 import com.vibeflow.enums.SongSortOption;
 import com.vibeflow.model.Song;
@@ -29,7 +30,6 @@ import java.util.List;
 
 /**
  * Song Library screen supporting adding, editing, deleting, searching, and sorting tracks.
- * Persists in memory during Stage 2 until SQLite/JDBC integration in Stage 5.
  */
 public class SongLibraryPanel extends JPanel {
 
@@ -97,10 +97,10 @@ public class SongLibraryPanel extends JPanel {
         JPanel rightGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 4));
         rightGroup.setOpaque(false);
 
-        JLabel tempBadge = PlaceholderPanel.createPillBadge(
-                "Session Memory · Stage 2",
-                VibeTheme.ACCENT_PINK_SOFT,
-                VibeTheme.ACCENT_PINK
+        JLabel tempBadge = UiComponents.createPillBadge(
+                "SQLite · Persistent",
+                VibeTheme.ACCENT_SAGE_SOFT,
+                VibeTheme.ACCENT_SAGE
         );
 
         StyledButton sampleBtn = new StyledButton("Load Sample Songs", StyledButton.Variant.SECONDARY);
@@ -362,7 +362,7 @@ public class SongLibraryPanel extends JPanel {
             }
             refreshTable();
             notifyDataChanged();
-        } catch (ValidationException ex) {
+        } catch (ValidationException | DatabaseException ex) {
             showFeedback(ex.getMessage(), true);
         }
     }
@@ -398,19 +398,29 @@ public class SongLibraryPanel extends JPanel {
             return;
         }
         Song song = tableModel.getSongAt(row);
-        boolean deleted = songService.deleteSong(song.getId());
-        if (deleted) {
-            if (editingSongId != null && editingSongId == song.getId()) {
-                resetForm(false);
+        try {
+            boolean deleted = songService.deleteSong(song.getId());
+            if (deleted) {
+                if (editingSongId != null && editingSongId == song.getId()) {
+                    resetForm(false);
+                }
+                refreshTable();
+                notifyDataChanged();
+                showFeedback("Deleted \"" + song.getTitle() + "\" from the library.", false);
             }
-            refreshTable();
-            notifyDataChanged();
-            showFeedback("Deleted \"" + song.getTitle() + "\" from the library.", false);
+        } catch (DatabaseException ex) {
+            showFeedback("Could not delete song: " + ex.getMessage(), true);
         }
     }
 
     private void handleLoadSampleSongs() {
-        int added = songService.loadSampleCatalogIfEmpty();
+        int added;
+        try {
+            added = songService.loadSampleCatalogIfEmpty();
+        } catch (DatabaseException ex) {
+            showFeedback("Could not load sample songs: " + ex.getMessage(), true);
+            return;
+        }
         if (added == 0) {
             showFeedback("Sample songs only load when the library is empty.", true);
             return;
@@ -509,7 +519,7 @@ public class SongLibraryPanel extends JPanel {
                 case 1 -> song.getTitle();
                 case 2 -> song.getArtist();
                 case 3 -> song.getFormattedBpm();
-                case 4 -> song.getMusicalKey().getDisplayName();
+                case 4 -> song.getMusicalKey() == null ? "Unknown" : song.getMusicalKey().getDisplayName();
                 case 5 -> song.getEnergyLevel() + " / 10";
                 case 6 -> song.getFormattedDuration();
                 case 7 -> song.getGenre().isEmpty() ? "—" : song.getGenre();

@@ -13,9 +13,16 @@ public final class TimeFormatUtil {
      * Formats non-negative seconds as MM:SS (e.g., 3:45 or 62:10).
      */
     public static String formatMinutesSeconds(int totalSeconds) {
-        int safeSeconds = Math.max(0, totalSeconds);
-        int minutes = safeSeconds / 60;
-        int seconds = safeSeconds % 60;
+        return formatMinutesSeconds((long) totalSeconds);
+    }
+
+    /**
+     * Formats non-negative seconds as MM:SS without overflowing for aggregate runtimes.
+     */
+    public static String formatMinutesSeconds(long totalSeconds) {
+        long safeSeconds = Math.max(0L, totalSeconds);
+        long minutes = safeSeconds / 60;
+        long seconds = safeSeconds % 60;
         return String.format("%d:%02d", minutes, seconds);
     }
 
